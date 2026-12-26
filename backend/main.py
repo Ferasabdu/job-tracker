@@ -6,6 +6,7 @@ from sqlmodel import Field,Session, SQLModel,select
 from database import get_session, engine
 from auth import router as auth_router
 from auth import User, get_current_user
+from fastapi.middleware.cors import CORSMiddleware
 
 
 
@@ -34,6 +35,13 @@ async def lifespan(app: FastAPI):
     yield
 
 app = FastAPI(title="Job Application Tracker", lifespan=lifespan)  
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origin_regex=r"http://(localhost|127\.0\.0\.1):\d+",
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
 app.include_router(auth_router)
 
 def get_own(app_id: int, user: User = Depends(get_current_user), session: Session = Depends(get_session)):
