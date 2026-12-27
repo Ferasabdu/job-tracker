@@ -6,6 +6,7 @@ from fastapi.security import OAuth2PasswordBearer, OAuth2PasswordRequestForm
 from pwdlib import PasswordHash
 from sqlmodel import SQLModel, Session, select, Field
 from database import get_session
+from pydantic import EmailStr
 
 SECRET_KEY = os.getenv("SECRET_KEY", "dev_only_key_change_this_before_deploy")
 password_hash=PasswordHash.recommended()
@@ -20,7 +21,7 @@ class User(SQLModel, table=True):
 
 
 class UserCreate(SQLModel):
-    email: str
+    email: EmailStr
     password: str = Field(min_length=8)
 
 @router.post("/register",status_code=201)
