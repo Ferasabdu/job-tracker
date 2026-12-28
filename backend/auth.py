@@ -18,17 +18,21 @@ class User(SQLModel, table=True):
     id: int | None = Field(default=None, primary_key=True)
     email: str = Field(index=True, unique=True)
     hashed_password: str
+    first_name: str 
+    last_name: str
 
 
 class UserCreate(SQLModel):
     email: EmailStr
     password: str = Field(min_length=8)
+    first_name: str
+    last_name: str
 
 @router.post("/register",status_code=201)
 def register(data: UserCreate, session: Session = Depends(get_session)):
     if session.exec(select(User).where(User.email == data.email)).first():
         raise HTTPException(status_code=400, detail="Email already registered")
-    user = User(email=data.email, hashed_password=password_hash.hash(data.password))
+    user = User(email=data.email, hashed_password=password_hash.hash(data.password), first_name=data.first_name, last_name=data.last_name)
     session.add(user)
     session.commit()
     return {"message": "Created"}
