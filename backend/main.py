@@ -7,6 +7,7 @@ from database import get_session, engine
 from auth import router as auth_router
 from auth import User, get_current_user
 from fastapi.middleware.cors import CORSMiddleware
+import os
 
 
 
@@ -41,6 +42,7 @@ app.add_middleware(
     allow_origin_regex=r"http://(localhost|127\.0\.0\.1):\d+",
     allow_methods=["*"],
     allow_headers=["*"],
+    allow_origins=[os.getenv("FRONTEND_URL", "")],
 )
 app.include_router(auth_router)
 
