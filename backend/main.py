@@ -1,4 +1,4 @@
-from contextlib import asynccontextmanager
+
 from datetime import date
 from enum import Enum
 from fastapi import Depends, FastAPI,HTTPException
@@ -30,12 +30,8 @@ class Application(ApplicationBase, table=True):
     id: int | None = Field(default=None, primary_key=True)
     user_id: int = Field(foreign_key="user.id", index=True)
 
-@asynccontextmanager
-async def lifespan(app: FastAPI):
-    SQLModel.metadata.create_all(engine)
-    yield
+app = FastAPI(title="Job Application Tracker")
 
-app = FastAPI(title="Job Application Tracker", lifespan=lifespan)  
 
 app.add_middleware(
     CORSMiddleware,
