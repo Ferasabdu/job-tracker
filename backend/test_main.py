@@ -1,7 +1,7 @@
 from fastapi.testclient import TestClient
-from sqlmodel import Session, SQLModel, create_engine
+from sqlmodel import Session, SQLModel, create_engine, select
 from sqlmodel.pool import StaticPool
-
+from auth import User
 from database import get_session
 from main import app
 
@@ -18,6 +18,11 @@ client = TestClient(app)
 
 def login(email):
     client.post("/register", json={"first_name": "A", "last_name": "B", "email": email, "password": "test12345"})
+    with Session(engine) as session:
+        user = session.exec(select(User).where(User.email == email)).one()
+        user.is_verified = True
+        session.add(user)
+        session.commit()
     res = client.post("/login", data={"username": email, "password": "test12345"})
     return {"Authorization": f"Bearer {res.json()['access_token']}"}
 
