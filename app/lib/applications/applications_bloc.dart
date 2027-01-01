@@ -1,97 +1,190 @@
 import 'package:flutter_bloc/flutter_bloc.dart';
-import 'package:app/applications/applications_repository.dart';
 
+import 'applications_repository.dart';
+import 'job_application.dart';
+
+// Events
 sealed class ApplicationsEvent {}
 
 class LoadApplications extends ApplicationsEvent {}
 
 class AddApplication extends ApplicationsEvent {
-  final Map<String, String> data;
   AddApplication(this.data);
-}
-
-class DeleteApplication extends ApplicationsEvent {
-  final int id;
-  DeleteApplication(this.id);
-}
-
-class UpdateApplicationStatus extends ApplicationsEvent {
-  final Map<String, dynamic> item;
-  final String status;
-  UpdateApplicationStatus(this.item, this.status);
+  final Map<String, dynamic> data;
 }
 
 class EditApplication extends ApplicationsEvent {
-  final int id;
-  final Map<String, String> data;
   EditApplication(this.id, this.data);
+  final int id;
+  final Map<String, dynamic> data;
+}
+
+class UpdateStatus extends ApplicationsEvent {
+  UpdateStatus(this.item, this.status);
+  final JobApplication item;
+  final JobStatus status;
+}
+
+class DeleteApplication extends ApplicationsEvent {
+  DeleteApplication(this.id);
+  final int id;
 }
 
 class ChangeFilter extends ApplicationsEvent {
-  final String? status;
   ChangeFilter(this.status);
+  final JobStatus? status; // null means all
 }
 
-sealed class ApplicationsState {}
-
-class ApplicationsLoading extends ApplicationsState {}
-
-class ApplicationsLoaded extends ApplicationsState {
-  final List<dynamic> items;
-  ApplicationsLoaded(this.items);
+class SearchChanged extends ApplicationsEvent {
+  SearchChanged(this.query);
+  final String query;
 }
 
-class ApplicationsError extends ApplicationsState {}
+// State
+class ApplicationsState {
+  const ApplicationsState({
+    this.items = const [],
+    this.filter,
+    this.query = '',
+    this.loaded = false,
+    this.busy = false,
+    this.failed = false,
+    this.message,
+    this.isError = false,
+    this.sessionExpired = false,
+  });
 
+  final List<JobApplication> items;
+  final JobStatus? filter;
+  final String query;
+  final bool loaded, busy, failed, isError, sessionExpired;
+  final String? message; // shown once, then cleared
+
+  int count(JobStatus? status) => status == null
+      ? items.length
+      : items.where((a) => a.status == status).length;
+
+  List<JobApplication> get visible {
+    final q = query.trim().toLowerCase();
+    return [
+      for (final a in items)
+        if ((filter == null || a.status == filter) &&
+            '${a.company} ${a.position}'.toLowerCase().contains(q))
+          a,
+    ];
+  }
+
+  ApplicationsState copyWith({
+    List<JobApplication>? items,
+    JobStatus? Function()? filter,
+    String? query,
+    bool? loaded,
+    bool? busy,
+    bool? failed,
+    String? message,
+    bool isError = false,
+    bool sessionExpired = false,
+  }) {
+    return ApplicationsState(
+      items: items ?? this.items,
+      filter: filter != null ? filter() : this.filter,
+      query: query ?? this.query,
+      loaded: loaded ?? this.loaded,
+      busy: busy ?? this.busy,
+      failed: failed ?? this.failed,
+      message: message,
+      isError: isError,
+      sessionExpired: sessionExpired,
+    );
+  }
+}
+
+// Bloc
 class ApplicationsBloc extends Bloc<ApplicationsEvent, ApplicationsState> {
-  String? filter;
-
-  ApplicationsBloc(ApplicationsRepository repository)
-    : super(ApplicationsLoading()) {
-    on<ChangeFilter>((event, emit) async {
-      filter = event.status;
-      add(LoadApplications());
-    });
-    on<AddApplication>((event, emit) async {
-      try {
-        await repository.create(event.data);
-        add(LoadApplications());
-      } catch (_) {
-        emit(ApplicationsError());
-      }
-    });
+  ApplicationsBloc(this.repository) : super(const ApplicationsState()) {
     on<LoadApplications>((event, emit) async {
-      emit(ApplicationsLoading());
+      emit(state.copyWith(busy: true, failed: false));
       try {
-        final items = await repository.fetch(filter);
-        emit(ApplicationsLoaded(items));
+        final items = await repository.fetch();
+        emit(state.copyWith(items: items, loaded: true, busy: false));
+      } on SessionExpired {
+        emit(state.copyWith(busy: false, sessionExpired: true));
       } catch (_) {
-        emit(ApplicationsError());
+        emit(state.copyWith(busy: false, failed: true));
       }
     });
-    on<DeleteApplication>((event, emit) async {
-      try {
-        await repository.delete(event.id);
-        add(LoadApplications());
-      } catch (_) {
-        emit(ApplicationsError());
-      }
-    });
-    on<UpdateApplicationStatus>((event, emit) async {
-      try {
-        await repository.updateStatus(event.item, event.status);
-        add(LoadApplications());
-      } catch (_) {
-        emit(ApplicationsError());
-      }
-    });
-    on<EditApplication>((event, emit) async {
-      try {
-        await repository.update(event.id, event.data);
-        add(LoadApplications());
-      } catch (_) {
-        emit(ApplicationsError());
-      }
-    });
+
+    on<AddApplication>(
+      (event, emit) =>
+          _run(emit, () => repository.create(event.data), 'Application added'),
+    );
+
+    on<EditApplication>(
+      (event, emit) => _run(
+        emit,
+        () => repository.update(event.id, event.data),
+        'Changes saved',
+      ),
+    );
+
+    on<UpdateStatus>(
+      (event, emit) => _run(
+        emit,
+        () => repository.update(event.item.id, {
+          // The backend always requires company and position
+          'company': event.item.company,
+          'position': event.item.position,
+          'status': event.status.name,
+        }),
+        'Status changed to ${event.status.label}',
+      ),
+    );
+
+    on<DeleteApplication>(
+      (event, emit) =>
+          _run(emit, () => repository.delete(event.id), 'Application deleted'),
+    );
+
+    on<ChangeFilter>(
+      (event, emit) => emit(state.copyWith(filter: () => event.status)),
+    );
+
+    on<SearchChanged>(
+      (event, emit) => emit(state.copyWith(query: event.query)),
+    );
+  }
+
+  final ApplicationsRepository repository;
+
+  /// Runs a change, then reloads the list. The old list stays visible.
+  Future<void> _run(
+    Emitter<ApplicationsState> emit,
+    Future<void> Function() action,
+    String success,
+  ) async {
+    emit(state.copyWith(busy: true));
+    try {
+      await action();
+      final items = await repository.fetch();
+      emit(
+        state.copyWith(
+          items: items,
+          loaded: true,
+          busy: false,
+          failed: false,
+          message: success,
+        ),
+      );
+    } on SessionExpired {
+      emit(state.copyWith(busy: false, sessionExpired: true));
+    } catch (_) {
+      emit(
+        state.copyWith(
+          busy: false,
+          message: 'That did not work. Please try again.',
+          isError: true,
+        ),
+      );
+    }
   }
 }

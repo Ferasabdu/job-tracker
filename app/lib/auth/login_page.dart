@@ -1,9 +1,12 @@
 import 'package:flutter/material.dart';
-import 'auth_bloc.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
+
 import '../applications/applications_page.dart';
-import 'register_page.dart';
 import '../loading.dart';
+import '../theme.dart';
+import 'auth_bloc.dart';
+import 'auth_widgets.dart';
+import 'register_page.dart';
 
 class LoginPage extends StatefulWidget {
   const LoginPage({super.key});
@@ -13,6 +16,7 @@ class LoginPage extends StatefulWidget {
 }
 
 class _LoginPageState extends State<LoginPage> {
+  final formKey = GlobalKey<FormState>();
   final email = TextEditingController();
   final password = TextEditingController();
 
@@ -23,72 +27,73 @@ class _LoginPageState extends State<LoginPage> {
     super.dispose();
   }
 
+  void submit() {
+    if (!formKey.currentState!.validate()) return;
+    context
+        .read<AuthBloc>()
+        .add(LoginRequested(email.text.trim(), password.text));
+  }
+
+  Future<void> openRegister() async {
+    showLoading(context);
+    await Future<void>.delayed(const Duration(milliseconds: 400));
+    if (!mounted) return;
+    Navigator.pop(context); // hide loading
+    Navigator.push(context, smoothRoute<void>(const RegisterPage()));
+  }
+
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(title: const Text('Login')),
-      body: Padding(
-        padding: const EdgeInsets.all(24.0),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            TextField(
-              controller: email,
-              decoration: const InputDecoration(labelText: 'Email'),
-            ),
-            const SizedBox(height: 16),
-            TextField(
-              controller: password,
-              decoration: const InputDecoration(labelText: 'Password'),
-              obscureText: true,
-            ),
-            const SizedBox(height: 24),
-            TextButton(
-              onPressed: () async {
-                showLoading(context);
-                await Future.delayed(const Duration(milliseconds: 500));
-                if (!context.mounted) return;
-                Navigator.pop(context);
-                Navigator.push(
-                  context,
-                  MaterialPageRoute(builder: (_) => const RegisterPage()),
-                );
-              },
-              child: const Text('Don\'t have an account? Register'),
-            ),
-
-            BlocConsumer<AuthBloc, AuthState>(
-              listener: (context, state) {
-                if (state is AuthLoading) {
-                  showLoading(context);
-                } else if (state is AuthSuccess) {
-                  Navigator.pop(context);
-                  final token = state.token;
-                  Navigator.of(context).pushReplacement(
-                    MaterialPageRoute(
-                      builder: (_) => ApplicationsPage(token: token),
-                    ),
-                  );
-                } else if (state is AuthFailure) {
-                  Navigator.pop(context);
-                  ScaffoldMessenger.of(
-                    context,
-                  ).showSnackBar(SnackBar(content: Text(state.message)));
-                }
-              },
-              builder: (context, state) {
-                return FilledButton(
-                  onPressed: state is AuthLoading
-                      ? null
-                      : () => context.read<AuthBloc>().add(
-                          LoginRequested(email.text.trim(), password.text),
-                        ),
-                  child: const Text('Login'),
-                );
-              },
-            ),
-          ],
+    return BlocListener<AuthBloc, AuthState>(
+      listener: (context, state) {
+        if (state is AuthLoading) {
+          showLoading(context);
+        } else if (state is AuthSuccess) {
+          Navigator.pop(context); // hide loading
+          Navigator.pushReplacement(
+            context,
+            smoothRoute<void>(ApplicationsPage(token: state.token)),
+          );
+        } else if (state is AuthFailure) {
+          Navigator.pop(context); // hide loading
+          showMessage(context, state.message, error: true);
+        }
+      },
+      child: AuthLayout(
+        title: 'Welcome back',
+        subtitle: 'Log in to see your applications.',
+        child: Form(
+          key: formKey,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              TextFormField(
+                controller: email,
+                keyboardType: TextInputType.emailAddress,
+                textInputAction: TextInputAction.next,
+                validator: validateEmail,
+                decoration: const InputDecoration(
+                  labelText: 'Email',
+                  prefixIcon: Icon(Icons.mail_outline),
+                ),
+              ),
+              const SizedBox(height: 16),
+              PasswordField(
+                controller: password,
+                label: 'Password',
+                onSubmitted: submit,
+                validator: (value) =>
+                    (value ?? '').isEmpty ? 'Enter your password' : null,
+              ),
+              const SizedBox(height: 24),
+              FilledButton(onPressed: submit, child: const Text('Log in')),
+              const SizedBox(height: 12),
+              TextButton(
+                onPressed: openRegister,
+                child: const Text('New here? Create an account'),
+              ),
+            ],
+          ),
         ),
       ),
     );

@@ -1,5 +1,8 @@
-import 'package:app/auth/auth_repository.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
+
+import 'auth_repository.dart';
+
+const connectionError = 'No connection to the server. Please try again.';
 
 class LoginRequested {
   LoginRequested(this.email, this.password);
@@ -23,14 +26,15 @@ class AuthFailure extends AuthState {
 }
 
 class AuthBloc extends Bloc<LoginRequested, AuthState> {
-  AuthBloc(AuthRepository authRepository) : super(AuthInitial()) {
+  AuthBloc(AuthRepository repository) : super(AuthInitial()) {
     on<LoginRequested>((event, emit) async {
       emit(AuthLoading());
       try {
-        final token = await authRepository.login(event.email, event.password);
-        emit(AuthSuccess(token));
-      } catch (e) {
-        emit(AuthFailure(e.toString()));
+        emit(AuthSuccess(await repository.login(event.email, event.password)));
+      } on AuthException catch (e) {
+        emit(AuthFailure(e.message));
+      } catch (_) {
+        emit(AuthFailure(connectionError));
       }
     });
   }

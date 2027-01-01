@@ -1,1 +1,1 @@
-const apiURL = "https://job-tracker-dxrc.onrender.com";
+const apiUrl = "https://job-tracker-dxrc.onrender.com";

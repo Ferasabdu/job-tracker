@@ -1,84 +1,69 @@
 import 'dart:convert';
+
 import 'package:http/http.dart' as http;
+
 import '../config.dart';
+import 'job_application.dart';
+
+/// The token is no longer valid, so the user must log in again.
+class SessionExpired implements Exception {}
 
 class ApplicationsRepository {
+  ApplicationsRepository(this.token);
   final String token;
 
-  ApplicationsRepository(this.token);
-
-  String? _normalizeStatus(String? status) {
-    if (status == 'offer') return 'offered';
-    return status;
-  }
-
-  Future<List<dynamic>> fetch([String? status]) async {
-    final normalizedStatus = _normalizeStatus(status);
-    final response = await http.get(
-      Uri.parse('$apiURL/applications').replace(
-        queryParameters: normalizedStatus != null
-            ? {'status': normalizedStatus}
-            : null,
-      ),
-      headers: {'Authorization': 'Bearer $token'},
-    );
-    if (response.statusCode != 200) {
-      throw Exception('Load failed: ${response.statusCode}');
-    }
-    return jsonDecode(utf8.decode(response.bodyBytes)) as List<dynamic>;
-  }
-
-  Future<void> create(Map<String, String> data) async {
-    final response = await http.post(
-      Uri.parse('$apiURL/applications'),
-      headers: {
+  Map<String, String> get _headers => {
         'Authorization': 'Bearer $token',
         'Content-Type': 'application/json',
-      },
+      };
+
+  void _check(http.Response response, int expected) {
+    if (response.statusCode == 401) throw SessionExpired();
+    if (response.statusCode != expected) {
+      throw Exception('Request failed: ${response.statusCode}');
+    }
+  }
+
+  Future<List<JobApplication>> fetch() async {
+    final response =
+        await http.get(Uri.parse('$apiUrl/applications'), headers: _headers);
+    _check(response, 200);
+    final data = jsonDecode(utf8.decode(response.bodyBytes)) as List<dynamic>;
+    final items = [
+      for (final json in data)
+        JobApplication.fromJson(json as Map<String, dynamic>),
+    ];
+    // Newest first
+    items.sort((a, b) {
+      final byDate = b.appliedOn.compareTo(a.appliedOn);
+      return byDate != 0 ? byDate : b.id.compareTo(a.id);
+    });
+    return items;
+  }
+
+  Future<void> create(Map<String, dynamic> data) async {
+    final response = await http.post(
+      Uri.parse('$apiUrl/applications'),
+      headers: _headers,
       body: jsonEncode(data),
     );
-    if (response.statusCode != 201) {
-      throw Exception('Create failed: ${response.statusCode}');
-    }
+    _check(response, 201);
+  }
+
+  Future<void> update(int id, Map<String, dynamic> data) async {
+    final response = await http.put(
+      Uri.parse('$apiUrl/applications/$id'),
+      headers: _headers,
+      body: jsonEncode(data),
+    );
+    _check(response, 200);
   }
 
   Future<void> delete(int id) async {
     final response = await http.delete(
-      Uri.parse('$apiURL/applications/$id'),
-      headers: {'Authorization': 'Bearer $token'},
+      Uri.parse('$apiUrl/applications/$id'),
+      headers: _headers,
     );
-    if (response.statusCode != 204) {
-      throw Exception('Delete failed');
-    }
-  }
-
-  Future<void> updateStatus(Map<String, dynamic> item, String status) async {
-    final response = await http.put(
-      Uri.parse('$apiURL/applications/${item['id']}'),
-      headers: {
-        'Authorization': 'Bearer $token',
-        'Content-Type': 'application/json',
-      },
-      body: jsonEncode({
-        'company': item['company'],
-        'position': item['position'],
-        'status': _normalizeStatus(status),
-      }),
-    );
-    if (response.statusCode != 200) {
-      throw Exception('Update status failed');
-    }
-  }
-
-  Future<void> update(int id, Map<String, String> data) async {
-    final response = await http.put(
-      Uri.parse('$apiURL/applications/$id'),
-      headers: {
-        'Authorization': 'Bearer $token',
-        'Content-Type': 'application/json',
-      },
-      body: jsonEncode(data),
-    );
-    if (response.statusCode != 200) throw Exception('Update failed');
+    _check(response, 204);
   }
 }
