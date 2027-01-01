@@ -7,7 +7,9 @@ A full-stack app to keep track of job applications.
 > The server runs on a free plan, so the first request can take about a minute.
 
 ![Login](docs/login.png)
-![Applications](docs/applications.png)
+![Applications](docs/Applications.png)
+![Details](docs/edit-delete.png)
+![New application](docs/add_application.png)
 
 ## Features
 
