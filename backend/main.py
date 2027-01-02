@@ -3,32 +3,21 @@ from datetime import date
 from enum import Enum
 from fastapi import Depends, FastAPI,HTTPException
 from sqlmodel import Field,Session, SQLModel,select
+from models import ApplicationBase, Application, Status
 from database import get_session, engine
 from auth import router as auth_router
 from auth import User, get_current_user
 from fastapi.middleware.cors import CORSMiddleware
 import os
+from reminders import router as reminders_router
 
 
 
 
-class Status(str, Enum):
-    applied = "applied"
-    interview = "interview"
-    offered = "offered"
-    rejected = "rejected"
 
-class ApplicationBase(SQLModel):
-    company: str 
-    position: str
-    url: str  | None = None
-    applied_on: date = Field(default_factory=date.today)    
-    status: Status = Status.applied
-    notes: str | None = None
 
-class Application(ApplicationBase, table=True):
-    id: int | None = Field(default=None, primary_key=True)
-    user_id: int = Field(foreign_key="user.id", index=True)
+
+
 
 app = FastAPI(title="Job Application Tracker")
 
@@ -41,6 +30,7 @@ app.add_middleware(
     allow_origins=[os.getenv("FRONTEND_URL", "")],
 )
 app.include_router(auth_router)
+app.include_router(reminders_router)
 
 def get_own(app_id: int, user: User = Depends(get_current_user), session: Session = Depends(get_session)):
     item = session.get(Application, app_id)

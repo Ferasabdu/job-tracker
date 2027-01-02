@@ -40,3 +40,11 @@ def test_users_see_only_their_applications():
     assert client.get("/applications", headers=second).json() == []
     assert client.delete(f"/applications/{app_id}", headers=second).status_code == 404
     assert client.delete(f"/applications/{app_id}", headers=first).status_code == 204
+
+
+
+def test_turn_notifications_off():
+    headers = login("bell@example.com")
+    assert client.get("/me", headers=headers).json()["notifications_enabled"] is True
+    client.patch("/me", json={"notifications_enabled": False}, headers=headers)
+    assert client.get("/me", headers=headers).json()["notifications_enabled"] is False    

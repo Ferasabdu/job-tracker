@@ -9,6 +9,8 @@ from database import get_session
 from pydantic import EmailStr
 import httpx
 from fastapi.responses import HTMLResponse
+from sqlalchemy import true
+from email_service import send_email
 
 SECRET_KEY = os.getenv("SECRET_KEY", "dev_only_key_change_this_before_deploy")
 password_hash=PasswordHash.recommended()
@@ -23,6 +25,7 @@ class User(SQLModel, table=True):
     first_name: str 
     last_name: str
     is_verified: bool = Field(default=False)
+    notifications_enabled: bool = Field(default=True, sa_column_kwargs={"server_default": true()})
 
 
 class UserCreate(SQLModel):
@@ -37,22 +40,10 @@ def send_verification(email: str, user_id: int):
     base = os.getenv("BACKEND_URL", "http://127.0.0.1:8000")
     link = f"{base}/verify?token={token}"
 
-    api_key = os.getenv("BREVO_API_KEY")
-    if not api_key:
-        print("Verification link:", link, flush=True)
-        return
-
-    res = httpx.post(
-        "https://api.brevo.com/v3/smtp/email",
-        headers={"api-key": api_key},
-        json={
-            "sender": {"name": "Job Tracker", "email": os.getenv("BREVO_SENDER")},
-            "to": [{"email": email}],
-            "subject": "Confirm your email",
-            "htmlContent": f'<p>Welcome to Job Tracker!</p><p><a href="{link}">Confirm my email</a></p>',
-        },
-    )
-    print("Brevo:", res.status_code, res.text, flush=True)
+    try:
+        send_email(email, "Confirm your email", f'<p>Welcome to Job Tracker!</p><p><a href="{link}">Confirm my email</a></p>')
+    except httpx.HTTPError as error:
+        print("Verification email failed:", type(error).__name__, flush=True)
 
 @router.get("/verify", response_class=HTMLResponse)
 def verify(token: str, session: Session = Depends(get_session)):
@@ -100,9 +91,20 @@ def get_current_user(token: str = Depends(oauth2_scheme), session: Session = Dep
         raise HTTPException(status_code=401, detail="Invalid authentication credentials")
     return user
 
+class UserSettings(SQLModel):
+    notifications_enabled: bool
+
 @router.get("/me")
 def me(user: User = Depends(get_current_user)):
-    return {"id": user.id, "email": user.email}
+    return {"id": user.id, "email": user.email, "notifications_enabled": user.notifications_enabled}
+
+@router.patch("/me")
+def update_me(data: UserSettings, user: User = Depends(get_current_user), session: Session = Depends(get_session)):
+    user.notifications_enabled = data.notifications_enabled
+    session.add(user)
+    session.commit()
+    session.refresh(user)
+    return me(user)
 
 
 

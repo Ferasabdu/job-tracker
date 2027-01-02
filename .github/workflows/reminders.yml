@@ -1,0 +1,22 @@
+name: Daily reminders
+
+on:
+  schedule:
+    - cron: "17 6 * * *"
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  send:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Ask the server to send the reminders
+        env:
+          TASK_KEY: ${{ secrets.TASK_KEY }}
+        run: |
+          curl --fail-with-body --silent --show-error \
+            --max-time 120 --retry 4 --retry-delay 20 --retry-all-errors \
+            -X POST -H "X-Task-Key: $TASK_KEY" \
+            https://job-tracker-dxrc.onrender.com/tasks/reminders
